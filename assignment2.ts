@@ -1,122 +1,110 @@
 // puzzles/problems/assignment2.ts
 /**
- * Library Book Circulation — Borrow / Return System
+ * Shipping Hub — Parcel Routing System
  *
- * You run a small town library. You must process a sequence of user actions that
- * borrow and return books, ensuring valid circulation rules and tracking which
- * patrons currently hold which books.
+ * You operate a shipping hub that sorts and dispatches parcels to regional centers.
+ * Each parcel has a destination region and a weight. Trucks are assigned to regions
+ * and can carry parcels up to a maximum total weight. You must route parcels to trucks
+ * deterministically while respecting capacity, order, and fairness rules.
  *
  * Rules:
  * 1) Input provides:
- *      - a catalog of books (title → totalCopies)
- *      - a list of actions in chronological order.
- * 2) Each action is one of:
- *      ["borrow", userId, title]
- *      ["return", userId, title]
- * 3) Borrow rules:
- *      - A user can only borrow a book if at least one copy is available.
- *      - A user cannot borrow the same book twice without returning it.
- * 4) Return rules:
- *      - A return is valid only if that user currently holds the book.
- *      - Returned copies increase availability.
- * 5) Invalid actions (empty strings, negative counts, malformed entries) are ignored.
- * 6) At the end, report:
- *      - Which books each user still holds
- *      - How many copies of each book remain available
+ *      - a list of trucks: each has { id, region, capacity }
+ *      - a list of parcels: each has { id, region, weight }
+ * 2) Parcels are processed in order of input.
+ * 3) For each parcel:
+ *      - Find the earliest truck assigned to that region that has enough remaining capacity.
+ *      - If multiple trucks qualify, pick the one with the smallest ID (string compare).
+ *      - If none fit, the parcel is "unassigned".
+ * 4) Capacity decreases as parcels are loaded.
+ * 5) Invalid entries (negative or zero weights/capacities, missing fields) are ignored.
+ * 6) Output must list:
+ *      - The parcels assigned to each truck (by ID, in load order)
+ *      - A list of unassigned parcel IDs.
  *
  * Input (students must design types):
  *   {
- *     catalog: Record<string, number>,
- *     actions: Array<["borrow"|"return", string, string]>
+ *     trucks: Array<{ id: string; region: string; capacity: number }>,
+ *     parcels: Array<{ id: string; region: string; weight: number }>
  *   }
  *
  * Output (students must design types):
  *   {
- *     holdings: Record<string, string[]>, // userId → titles still borrowed
- *     availability: Record<string, number> // title → copies remaining
+ *     assignments: Record<string, string[]>, // truckId → parcelIds
+ *     unassigned: string[]
  *   }
  *
  * Edge cases:
- * - Return of a book never borrowed: ignored.
- * - Borrow of non-existent book: ignored.
- * - Book availability cannot go below 0 or above original total.
- * - Users with no books should not appear in holdings.
+ * - No trucks for a parcel’s region → unassigned.
+ * - Parcel heavier than any truck’s capacity → unassigned.
+ * - Trucks in the same region can both receive parcels until full.
+ * - Ignore duplicates or malformed IDs.
  *
  * Example:
  *   Input:
- *     {
- *       catalog: { "Dune": 2, "1984": 1 },
- *       actions: [
- *         ["borrow","alice","Dune"],
- *         ["borrow","bob","Dune"],
- *         ["borrow","bob","1984"],
- *         ["borrow","charlie","1984"], // ignored (no copies)
- *         ["return","bob","Dune"],
- *         ["borrow","charlie","Dune"]
- *       ]
- *     }
+ *     trucks = [
+ *       { id:"T1", region:"north", capacity:10 },
+ *       { id:"T2", region:"north", capacity:5 },
+ *       { id:"T3", region:"south", capacity:8 }
+ *     ]
+ *     parcels = [
+ *       { id:"P1", region:"north", weight:6 },
+ *       { id:"P2", region:"south", weight:5 },
+ *       { id:"P3", region:"north", weight:4 },
+ *       { id:"P4", region:"north", weight:7 }
+ *     ]
  *   Output:
- *     {
- *       holdings: { alice:["Dune"], bob:["1984"], charlie:["Dune"] },
- *       availability: { "Dune":0, "1984":0 }
- *     }
+ *     assignments: { T1:["P1","P3"], T2:[], T3:["P2"] },
+ *     unassigned: ["P4"]
  */
+type Truck = { id: string; region: string; capacity: number }
+type Parcel = { id: string; region: string; weight: number }
 
-type Catalog = Record<string, number>
-type Action = ["borrow"|"return", string, string]
+type Assignment = Record<string, string[]>
+type Unassigned = string[]
 
-type Holdings = Record<string,string[]>
-type Availability = Record<string, number>
 type Output = {
-    holdings:Holdings,
-    availability:Availability
+    assignments: Assignment,
+    unassigned: Unassigned
 }
 
-export function processLibraryCirculation(input) {
-    let userActions = input.actions
-    let currentCatalog = structuredClone(input.catalog)
-    let currentHoldings = {}
-    let result = {
-        holdings:currentHoldings,
-        availability:currentCatalog
+export function routeParcels(input): Output {
+    let truckSpace = structuredClone(input.trucks)
+    let parcelAssignment = structuredClone(input.parcels)
+    let assignments: Assignment = {}
+    let unassigned: Unassigned = []
+
+
+    for (let parcel of parcelAssignment) {
+        if (!parcel || !parcel.id || !parcel.region || parcel.weight <=0) continue
+
+        truckSpace = truckSpace.sort((a,b)=> a.id.localeCompare(b.id))
+        for (let truck of truckSpace) {
+            console.log(truck.id)
+            if(!truck || !truck.id || !truck.region || truck.capacity <= 0) continue
+
+            if (!assignments[truck.id]) assignments[truck.id] = []
+
+            if (parcel.assigned) continue
+
+            if (assignments[truck.id].includes(parcel.id)) continue
+            
+            if (truck.region == parcel.region) {
+                if (parcel.weight <= truck.capacity) {
+                    if (!assignments[truck.id]) assignments[truck.id] = []
+                    assignments[truck.id].push(parcel.id)
+                    truck.capacity -= parcel.weight
+                    parcel.assigned = true
+                } 
+            }
+
+        }
+        if (!unassigned.includes(parcel.id) && !(parcel.assigned)){
+                    unassigned.push(parcel.id)
+        }
     }
 
-    for (let action of userActions) {
 
-        if (action[0] == 'borrow') result = borrowBook(action, result.availability, result.holdings)
-        if (action[0] == 'return') result = returnBook(action, result.availability, result.holdings)
-    }
-
-    return result
-}
-
-function borrowBook (act:Action, cat:Catalog, hold:Holdings):Output {
-    if (!(act[2] in cat)) return {holdings:hold,availability:cat}
-    if (cat[act[2]]<=0) return {holdings:hold,availability:cat}
-    
-    cat[act[2]] -= 1
-    if (!hold?.[act[1]]) {
-        hold[act[1]] = []
-    }
-    if (hold[act[1]].find(e=> e == act[2])) return {holdings:hold,availability:cat}
-    hold[act[1]].push(act[2])
-
-    return {holdings:hold, availability:cat}
-
-}
-
-function returnBook (act:Action, cat:Catalog, hold:Holdings):Output {
-    if (!hold[act[1]]) return {holdings:hold,availability:cat}
-    if (!hold[act[1]].includes(act[2])) return {holdings:hold,availability:cat}
-    if (hold[act[1]].find(e => e == act[2])) {
-
-    hold[act[1]] = hold[act[1]].filter(book => book != act[2])
-    if (hold[act[1]].length <= 0) delete hold[act[1]]
-
-
-    cat[act[2]] +=1
-    }
-
-    return {holdings:hold, availability:cat}
+    return { assignments: assignments, unassigned: unassigned }
 
 }
